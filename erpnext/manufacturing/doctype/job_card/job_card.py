@@ -660,6 +660,7 @@ class JobCard(Document):
 						"required_qty": (d.required_qty * flt(self.for_quantity)) / doc.qty,
 						"rate": d.rate,
 						"amount": d.amount,
+						"allow_alternative_item": d.allow_alternative_item,
 					},
 				)
 
@@ -1187,11 +1188,17 @@ def make_stock_entry(source_name, target_doc=None):
 		wo_allows_alternate_item = frappe.db.get_value(
 			"Work Order", target.work_order, "allow_alternative_item"
 		)
-		for item in target.items:
-			item.allow_alternative_item = int(
-				wo_allows_alternate_item
-				and frappe.get_cached_value("Item", item.item_code, "allow_alternative_item")
-			)
+		for idx, item in enumerate(target.items):
+			# Preserve allow_alternative_item from Job Card Item if it's set
+			# Otherwise fall back to the Work Order + Item master logic
+			job_card_item = source.items[idx] if idx < len(source.items) else None
+			if job_card_item and hasattr(job_card_item, 'allow_alternative_item'):
+				item.allow_alternative_item = int(job_card_item.allow_alternative_item)
+			else:
+				item.allow_alternative_item = int(
+					wo_allows_alternate_item
+					and frappe.get_cached_value("Item", item.item_code, "allow_alternative_item")
+				)
 
 	doclist = get_mapped_doc(
 		"Job Card",
@@ -1204,8 +1211,10 @@ def make_stock_entry(source_name, target_doc=None):
 			"Job Card Item": {
 				"doctype": "Stock Entry Detail",
 				"field_map": {
+					"item_code": "item_code",
 					"source_warehouse": "s_warehouse",
 					"required_qty": "qty",
+					"allow_alternative_item": "allow_alternative_item",
 					"name": "job_card_item",
 				},
 				"postprocess": update_item,

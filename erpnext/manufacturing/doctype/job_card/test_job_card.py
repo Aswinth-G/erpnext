@@ -21,7 +21,7 @@ from erpnext.manufacturing.doctype.job_card.job_card import (
 	make_stock_entry as make_stock_entry_from_jc,
 )
 from erpnext.manufacturing.doctype.work_order.test_work_order import make_wo_order_test_record
-from erpnext.manufacturing.doctype.work_order.work_order import WorkOrder
+from erpnext.manufacturing.doctype.work_order.work_order import WorkOrder, create_job_card
 from erpnext.manufacturing.doctype.workstation.test_workstation import make_workstation
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 
@@ -205,6 +205,29 @@ class TestJobCard(FrappeTestCase):
 		# 'For Quantity' here will be 0 since
 		# transfer was made for 2 fg qty in first transfer Stock Entry
 		self.assertEqual(transfer_entry_2.fg_completed_qty, 0)
+
+	def test_job_card_required_item_allows_alternate_item(self):
+		"""Ensure Job Card items preserve allow_alternative_item for Stock Entry generation."""
+		# Set allow_alternative_item on the item first (before work order creation)
+		item_code = "_Test Item"
+		item = frappe.get_doc("Item", item_code)
+		item.allow_alternative_item = 1
+		item.save()
+		
+		work_order = make_wo_order_test_record(
+				item="_Test FG Item 2",
+				qty=2,
+				transfer_material_against="Job Card",
+				source_warehouse="Stores - _TC",
+		)
+
+		job_card = frappe.get_last_doc("Job Card", {"work_order": work_order.name})
+
+		# The job card should have inherited allow_alternative_item from the item/work order
+		self.assertEqual(job_card.items[0].allow_alternative_item, 1)
+
+		transfer_entry = make_stock_entry_from_jc(job_card.name)
+		self.assertEqual(transfer_entry.items[0].allow_alternative_item, 1)
 
 	@change_settings("Manufacturing Settings", {"job_card_excess_transfer": 1})
 	def test_job_card_excess_material_transfer(self):
